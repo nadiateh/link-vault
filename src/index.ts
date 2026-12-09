@@ -4,16 +4,17 @@ type Env = {
 };
 
 const SLUG_PATTERN = /^[a-z0-9-]{3,30}$/;
+const RESERVED_SLUGS = ["links", "health"];
 
 function json(data: unknown, status = 200): Response {
-  return Response.json(data, { status });
+  return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+function isAdmin(request: Request, env: Env): boolean {
+  return request.headers.get("Authorization") === `Bearer ${env.ADMIN_TOKEN}`;
 }
 
 async function createLink(request: Request, env: Env): Promise<Response> {
-  if (request.headers.get("Authorization") !== `Bearer ${env.ADMIN_TOKEN}`) {
-    return json({ error: "Unauthorized" }, 401);
-  }
-
   let body: { slug?: unknown; url?: unknown };
   try {
     body = await request.json();
@@ -24,6 +25,9 @@ async function createLink(request: Request, env: Env): Promise<Response> {
   const { slug, url } = body;
   if (typeof slug !== "string" || !SLUG_PATTERN.test(slug)) {
     return json({ error: "slug must be 3-30 characters: a-z, 0-9, dash" }, 422);
+  }
+  if (RESERVED_SLUGS.includes(slug)) {
+    return json({ error: "that slug is reserved" }, 422);
   }
   if (typeof url !== "string") {
     return json({ error: "url is required" }, 422);
@@ -45,18 +49,47 @@ async function createLink(request: Request, env: Env): Promise<Response> {
   return json({ slug, url: target.toString() }, 201);
 }
 
+async function listLinks(env: Env): Promise<Response> {
+  const { keys } = await env.LINKS.list({ limit: 100 });
+  const links = await Promise.all(
+    keys.map(async ({ name }) => ({ slug: name, url: await env.LINKS.get(name) })),
+  );
+  return json(links.filter((link) => link.url !== null));
+}
+
+async function deleteLink(slug: string, env: Env): Promise<Response> {
+  if ((await env.LINKS.get(slug)) === null) {
+    return json({ error: "Not found" }, 404);
+  }
+  await env.LINKS.delete(slug);
+  return new Response(null, { status: 204 });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const { pathname } = new URL(request.url);
-    const path = pathname.slice(1);
+    const { method } = request;
+    const path = new URL(request.url).pathname.slice(1);
 
-    if (request.method === "GET" && path === "") {
-      return json({ status: "ok", app: "Hop" });
+    if (method === "GET" && path === "health") {
+      return json({ status: "ok", app: "Link Vault" });
     }
-    if (request.method === "POST" && path === "links") {
-      return createLink(request, env);
+
+    // Everything under /links needs the admin token.
+    if (path === "links" || path.startsWith("links/")) {
+      if (!isAdmin(request, env)) {
+        return json({ error: "Unauthorized" }, 401);
+      }
+      if (path === "links" && method === "POST") return createLink(request, env);
+      if (path === "links" && method === "GET") return listLinks(env);
+      if (path.startsWith("links/") && method === "DELETE") {
+        const slug = path.slice("links/".length);
+        if (!SLUG_PATTERN.test(slug)) return json({ error: "Not found" }, 404);
+        return deleteLink(slug, env);
+      }
+      return json({ error: "Method not allowed" }, 405);
     }
-    if (request.method === "GET" && SLUG_PATTERN.test(path)) {
+
+    if (method === "GET" && SLUG_PATTERN.test(path)) {
       const target = await env.LINKS.get(path);
       if (target === null) {
         return json({ error: "Not found" }, 404);

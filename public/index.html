@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Link Vault</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: #1f2937; }
+    h1 { margin-bottom: .25rem; }
+    .sub { color: #6b7280; margin-top: 0; }
+    form { display: grid; gap: .5rem; margin: 1rem 0; }
+    input, button { font: inherit; padding: .5rem .6rem; border: 1px solid #d1d5db; border-radius: 6px; }
+    button { background: #f97316; color: #fff; border: 0; cursor: pointer; }
+    button.secondary { background: #e5e7eb; color: #111827; }
+    ul { list-style: none; padding: 0; }
+    li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid #e5e7eb; }
+    .url { color: #6b7280; font-size: .85rem; word-break: break-all; }
+    #message { min-height: 1.5rem; }
+    .error { color: #b91c1c; }
+    .ok { color: #047857; }
+  </style>
+</head>
+<body>
+  <h1>Link Vault</h1>
+  <p class="sub">Your own short links.</p>
+
+  <form id="unlock-form">
+    <label for="token">Admin token</label>
+    <input id="token" type="password" autocomplete="off" required>
+    <button type="submit">Unlock and load my links</button>
+  </form>
+
+  <form id="add-form">
+    <label for="slug">Short name (a-z, 0-9, dash)</label>
+    <input id="slug" required minlength="3" maxlength="30" pattern="[a-z0-9\-]+">
+    <label for="url">Long address</label>
+    <input id="url" type="url" placeholder="https://..." required>
+    <button type="submit">Save link</button>
+  </form>
+
+  <p id="message" role="status"></p>
+  <ul id="list"></ul>
+
+  <script>
+        const tokenInput = document.getElementById("token");
+    const slugInput = document.getElementById("slug");
+    const urlInput = document.getElementById("url");
+    const message = document.getElementById("message");
+    const list = document.getElementById("list");
+
+    let links = [];
+
+    function headers() {
+      return { Authorization: "Bearer " + tokenInput.value, "Content-Type": "application/json" };
+    }
+
+    function show(text, kind) {
+      message.textContent = text;
+      message.className = kind || "";
+    }
+
+    function renderLink(link) {
+      const item = document.createElement("li");
+      const info = document.createElement("div");
+      const anchor = document.createElement("a");
+      anchor.href = "/" + link.slug;
+      anchor.textContent = location.host + "/" + link.slug;
+      anchor.target = "_blank";
+      anchor.rel = "noopener";
+      const target = document.createElement("div");
+      target.className = "url";
+      target.textContent = link.url;
+      info.append(anchor, target);
+
+      const remove = document.createElement("button");
+      remove.className = "secondary";
+      remove.textContent = "Delete";
+      remove.addEventListener("click", () => removeLink(link.slug));
+
+      item.append(info, remove);
+      return item;
+    }
+
+    function render() {
+      list.replaceChildren(...links.map(renderLink));
+    }
+
+    async function loadLinks() {
+      const response = await fetch("/links", { headers: headers(), cache: "no-store" });
+      if (response.status === 401) {
+        links = [];
+        render();
+        return show("Wrong token.", "error");
+      }
+      if (!response.ok) return show("Could not load links.", "error");
+      links = await response.json();
+      render();
+      show(links.length + " link(s) loaded.", "ok");
+    }
+
+    async function removeLink(slug) {
+      const response = await fetch("/links/" + slug, { method: "DELETE", headers: headers() });
+      if (response.status === 204 || response.status === 404) {
+        links = links.filter((link) => link.slug !== slug);
+        render();
+        return show("Deleted " + slug + ".", "ok");
+      }
+      show("Could not delete " + slug + ".", "error");
+    }
+
+    document.getElementById("unlock-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      loadLinks();
+    });
+
+    document.getElementById("add-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const response = await fetch("/links", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ slug: slugInput.value, url: urlInput.value }),
+      });
+      if (response.status === 201) {
+        const created = await response.json();
+        links = [created, ...links.filter((link) => link.slug !== created.slug)];
+        render();
+        slugInput.value = "";
+        urlInput.value = "";
+        return show("Saved!", "ok");
+      }
+      const data = await response.json().catch(() => ({}));
+      show(data.error || "Could not save the link.", "error");
+    });
+  </script>
+</body>
+</html>

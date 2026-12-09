@@ -16,7 +16,8 @@
 			"binding": "LINKS",
 			"id": "c6af9cd99b304094b0184fb99085ee0b"
 		}
-	]
+	],
+	"assets": { "directory": "./public" }
 	/**
 	 * Smart Placement
 	 * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement
