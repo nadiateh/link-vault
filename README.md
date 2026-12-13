@@ -1,4 +1,6 @@
-# Hop
+# Link Vault
+
+![E2E](https://github.com/nadiateh/link-vault/actions/workflows/e2e.yml/badge.svg)
 
 A tiny link shortener running on Cloudflare Workers with Workers KV storage, written in TypeScript.
 
@@ -16,6 +18,14 @@ npx wrangler dev
 npx wrangler kv namespace create LINKS   # put the id in wrangler.jsonc
 npx wrangler secret put ADMIN_TOKEN
 npx wrangler deploy
+```
+
+## Tests
+
+End-to-end tests with Playwright run against a local copy of the Worker:
+
+```powershell
+npm run test:e2e
 ```
 
 ## Notes
